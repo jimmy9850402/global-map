@@ -1,0 +1,255 @@
+import streamlit as st
+import plotly.graph_objects as go
+import pandas as pd
+import numpy as np
+from datetime import datetime, timedelta
+import random
+
+# --- 1. 頁面設定 (Fubon Style) ---
+st.set_page_config(
+    page_title="富邦產險 AI 風控中心",
+    layout="wide",
+    initial_sidebar_state="expanded",
+    page_icon="✈️"
+)
+
+# 自訂 CSS 讓介面更像儀表板
+st.markdown("""
+    <style>
+        .block-container { padding-top: 1rem; padding-bottom: 0rem; }
+        h1 { color: #00a0e9; }
+        div.stButton > button {
+            width: 100%;
+            background-color: #0056b3;
+            color: white;
+            border: none;
+            padding: 10px;
+        }
+        div.stButton > button:hover {
+            background-color: #00a0e9;
+            border-color: #00a0e9;
+        }
+        [data-testid="stSidebar"] {
+            background-color: #02162b;
+            color: white;
+        }
+        .metric-card {
+            background-color: #112233;
+            border: 1px solid #334455;
+            padding: 10px;
+            border-radius: 5px;
+            text-align: center;
+        }
+    </style>
+""", unsafe_allow_html=True)
+
+# --- 2. 資料生成引擎 ---
+class FlightEngine:
+    def __init__(self):
+        self.airports = {
+            'TPE': {'name': '台北 (TPE)', 'lat': 25.0797, 'lon': 121.2342},
+            'TSA': {'name': '松山 (TSA)', 'lat': 25.0697, 'lon': 121.5524},
+            'KHH': {'name': '高雄 (KHH)', 'lat': 22.5771, 'lon': 120.3495},
+            'NRT': {'name': '東京成田 (NRT)', 'lat': 35.7719, 'lon': 140.3928},
+            'KIX': {'name': '大阪關西 (KIX)', 'lat': 34.4320, 'lon': 135.2304},
+            'HND': {'name': '東京羽田 (HND)', 'lat': 35.5494, 'lon': 139.7798},
+            'HKG': {'name': '香港 (HKG)', 'lat': 22.3080, 'lon': 113.9185},
+            'SIN': {'name': '新加坡 (SIN)', 'lat': 1.3644, 'lon': 103.9915},
+            'BKK': {'name': '曼谷 (BKK)', 'lat': 13.6900, 'lon': 100.7501},
+            'LAX': {'name': '洛杉磯 (LAX)', 'lat': 33.9416, 'lon': -118.4085},
+            'SFO': {'name': '舊金山 (SFO)', 'lat': 37.6213, 'lon': -122.3790},
+            'LHR': {'name': '倫敦 (LHR)', 'lat': 51.4700, 'lon': -0.4543},
+            'CDG': {'name': '巴黎 (CDG)', 'lat': 49.0097, 'lon': 2.5479},
+            'SYD': {'name': '雪梨 (SYD)', 'lat': -33.8688, 'lon': 151.2093},
+            'JFK': {'name': '紐約 (JFK)', 'lat': 40.6413, 'lon': -73.7781},
+        }
+        
+        self.weather_types = [
+            {'desc': '☀️ 晴朗', 'risk': 5},
+            {'desc': '☁️ 多雲', 'risk': 15},
+            {'desc': '🌧️ 陣雨', 'risk': 35},
+            {'desc': '🌫️ 濃霧', 'risk': 60},
+            {'desc': '⛈️ 雷雨', 'risk': 75},
+            {'desc': '🌀 颱風', 'risk': 95}
+        ]
+
+    def generate_data(self, origin, destinations):
+        flights = []
+        origin_coords = self.airports[origin]
+        today = datetime.now()
+        
+        for dest_code in destinations:
+            dest_coords = self.airports[dest_code]
+            
+            # 每個目的地生成 2-4 班飛機
+            for i in range(random.randint(2, 4)):
+                flight_date = today + timedelta(days=random.randint(1, 30))
+                
+                # 隨機天氣與風險
+                weather = random.choice(self.weather_types)
+                base_risk = weather['risk']
+                # 加入季節與隨機因子
+                final_risk = min(max(base_risk + random.randint(-10, 10), 1), 99)
+                
+                if final_risk > 70:
+                    risk_level = "高風險"
+                    color = "red"
+                elif final_risk > 35:
+                    risk_level = "中風險"
+                    color = "orange"
+                else:
+                    risk_level = "低風險"
+                    color = "green"
+
+                flights.append({
+                    'Date': flight_date.strftime('%Y-%m-%d'),
+                    'FlightNo': f"{random.choice(['BR','CI','JX','CX'])}{random.randint(100,999)}",
+                    'Origin': origin,
+                    'OriginName': origin_coords['name'],
+                    'Dest': dest_code,
+                    'DestName': dest_coords['name'],
+                    'Lat_Org': origin_coords['lat'],
+                    'Lon_Org': origin_coords['lon'],
+                    'Lat_Dst': dest_coords['lat'],
+                    'Lon_Dst': dest_coords['lon'],
+                    'Weather': weather['desc'],
+                    'Prob': final_risk,
+                    'RiskLevel': risk_level,
+                    'Color': color
+                })
+        
+        df = pd.DataFrame(flights)
+        if not df.empty:
+            df = df.sort_values(by=['Prob', 'Date'], ascending=[False, True])
+        return df
+
+# --- 3. 主程式邏輯 ---
+
+engine = FlightEngine()
+
+# === 側邊欄 (Sidebar) ===
+st.sidebar.markdown("## 🛡️ Fubon 風控中心")
+st.sidebar.markdown("`V 3.0 (Mac App Mode)`")
+st.sidebar.markdown("---")
+
+# 輸入選單
+origin = st.sidebar.selectbox("🛫 出發地", ["TPE", "TSA", "KHH"], index=0)
+dest_options = list(engine.airports.keys())
+# 移除已選的出發地
+if origin in dest_options: dest_options.remove(origin)
+
+destinations = st.sidebar.multiselect(
+    "🛬 目的地 (可多選)", 
+    dest_options,
+    default=["NRT", "LAX", "SIN", "LHR"]
+)
+
+run_btn = st.sidebar.button("🔄 執行風險運算")
+
+# === 核心運算 ===
+# 如果按下按鈕或第一次載入，生成數據
+if 'df' not in st.session_state or run_btn:
+    st.session_state.df = engine.generate_data(origin, destinations)
+
+df = st.session_state.df
+
+# === 主畫面 (Main Interface) ===
+col_kpi1, col_kpi2, col_kpi3 = st.columns(3)
+with col_kpi1:
+    st.metric("監控航班數", f"{len(df)} 班")
+with col_kpi2:
+    high_risk = len(df[df['RiskLevel'] == '高風險'])
+    st.metric("高風險警示", f"{high_risk} 班", delta="-Alert" if high_risk > 0 else "Safe", delta_color="inverse")
+with col_kpi3:
+    avg_prob = df['Prob'].mean() if not df.empty else 0
+    st.metric("平均延誤率", f"{avg_prob:.1f}%")
+
+# === 3D 地球 (使用 Plotly) ===
+st.markdown("### 🌏 全球即時航線圖")
+
+if not df.empty:
+    fig = go.Figure()
+
+    # 1. 畫出所有航線
+    for _, row in df.iterrows():
+        fig.add_trace(go.Scattergeo(
+            locationmode = 'country names',
+            lon = [row['Lon_Org'], row['Lon_Dst']],
+            lat = [row['Lat_Org'], row['Lat_Dst']],
+            mode = 'lines',
+            line = dict(width=2 if row['RiskLevel']=='高風險' else 1, 
+                        color=row['Color']),
+            opacity = 0.8,
+            name = f"{row['FlightNo']} ({row['RiskLevel']})",
+            hoverinfo = 'text',
+            text = f"{row['FlightNo']}: {row['Origin']}->{row['Dest']} ({row['Prob']}%)"
+        ))
+
+    # 2. 畫出機場點
+    # 整理出不重複的機場列表
+    airport_points = pd.concat([
+        df[['Lon_Org', 'Lat_Org', 'OriginName']].rename(columns={'Lon_Org':'lon', 'Lat_Org':'lat', 'OriginName':'name'}),
+        df[['Lon_Dst', 'Lat_Dst', 'DestName']].rename(columns={'Lon_Dst':'lon', 'Lat_Dst':'lat', 'DestName':'name'})
+    ]).drop_duplicates()
+
+    fig.add_trace(go.Scattergeo(
+        lon = airport_points['lon'],
+        lat = airport_points['lat'],
+        hoverinfo = 'text',
+        text = airport_points['name'],
+        mode = 'markers',
+        marker = dict(
+            size = 6,
+            color = '#00d2ff',
+            line = dict(width=1, color='white')
+        )
+    ))
+
+    # 3. 地球樣式設定 (Orthographic = 球體投影)
+    fig.update_geos(
+        projection_type="orthographic",
+        showcoastlines=True, coastlinecolor="#333",
+        showland=True, landcolor="#02162b", # 深藍色陸地
+        showocean=True, oceancolor="#000",  # 黑色海洋
+        showcountries=True, countrycolor="#444",
+        showlakes=False,
+        projection_rotation=dict(lon=120, lat=20), # 預設視角：亞洲
+    )
+
+    fig.update_layout(
+        height=600,
+        margin={"r":0,"t":0,"l":0,"b":0},
+        paper_bgcolor="#0e1117", # Streamlit 深色背景
+        font=dict(color="white"),
+        showlegend=False 
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+else:
+    st.info("請從左側選擇目的地並點擊「執行風險運算」")
+
+# === 詳細表格 ===
+st.markdown("### 📋 未來 30 天航班風險預測表")
+
+# 表格顏色標記
+def highlight_risk(val):
+    color = ''
+    if val == '高風險': color = 'background-color: rgba(255, 0, 0, 0.2); color: #ff6b6b'
+    elif val == '中風險': color = 'background-color: rgba(255, 165, 0, 0.2); color: #ffc107'
+    else: color = 'background-color: rgba(0, 255, 0, 0.1); color: #20c997'
+    return color
+
+if not df.empty:
+    display_df = df[['Date', 'FlightNo', 'Origin', 'DestName', 'Weather', 'Prob', 'RiskLevel']]
+    display_df.columns = ['日期', '航班', '出發', '抵達地', '目的地天氣', '延誤率(%)', '風險等級']
+    
+    st.dataframe(
+        display_df.style.applymap(highlight_risk, subset=['風險等級']),
+        use_container_width=True,
+        height=300
+    )
+
+# === 智能建議 ===
+if not df.empty and high_risk > 0:
+    st.error(f"⚠️ 系統偵測到 {high_risk} 班高風險航班！建議主動推播「旅遊不便險」資訊給相關保戶。")
